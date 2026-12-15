@@ -1,6 +1,7 @@
 .vs/
 .claude/
 .idea/
+outputs
 #Emacs backup
 *~
 # Byte-compiled / optimized / DLL files
@@ -138,6 +139,7 @@ id_ed25519
 
 # Tokens, cookie jars, and git credential stores
 token.json
+.vectors.json
 Cookies
 Cookies.db
 cookies.sqlite
