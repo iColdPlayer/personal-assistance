@@ -9,7 +9,8 @@
   - [x] Reschedule on conflicting event, etc.
   - [x] Delete/update events.
 - [x] Browse the internet
-- [ ] And much more
+- [x] Document & simple chart handling
+- [ ] Coding Agents
 
 
 Todo:

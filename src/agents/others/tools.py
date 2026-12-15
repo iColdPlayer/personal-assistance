@@ -2,75 +2,61 @@ import ast
 import json
 import platform
 import urllib.request
+from typing import Any
+from datetime import datetime
+from functools import lru_cache
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
-from datetime import datetime, timezone
-from langchain_core.tools import tool
-from langchain_core.runnables import RunnableConfig
 from ddgs import DDGS
+from langchain_core.tools import tool
 
 
-# @tool
-# def utc_now() -> str:
-#     """Return the current UTC timestamp in ISO format."""
-#     return datetime.now(tz=timezone.utc).isoformat()
-
+@lru_cache(maxsize=1024)
 def _get_geo_from_ip(ip_address: str) -> tuple[str, str]:
-  """Resolve an IP address to (timezone, country) dynamically."""
-  base = "http://ip-api.com"
-  path = (
-      f"/json/{ip_address}"
-      if ip_address and ip_address not in ("127.0.0.1", "::1")
-      else "/json/"
-  )
-  url = f"{urljoin(base, path)}?fields=status,country,timezone"
+    """Resolve an IP address to (timezone, country) dynamically and cache it."""
+    base = "http://ip-api.com"
+    path = (
+        f"/json/{ip_address}"
+        if ip_address and ip_address not in ("127.0.0.1", "::1")
+        else "/json/"
+    )
+    url = f"{urljoin(base, path)}?fields=status,country,timezone"
 
-  try:
-    with urllib.request.urlopen(url, timeout=5) as response:
-      data = json.loads(response.read().decode())
-      if data.get("status") == "success":
-        return data.get("timezone", "UTC"), data.get("country", "")
-  except Exception as e:
-    print(f"[GEO ERROR]: {e}")
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            data = json.loads(response.read().decode())
+            if data.get("status") == "success":
+                return data.get("timezone", "UTC"), data.get("country", "")
+    except Exception as e:
+        print(f"[GEO ERROR]: {e}")
 
-  return "UTC", ""
-
-
-@tool
-def utc_now(config: RunnableConfig) -> str:
-  """Use this to answer user time.
-  Get the user's current local clock time, date, day of the week, and country.
-
-  Always call this tool whenever the user asks what time or date it is.
-  """
-  configurable = config.get("configurable", {})
-  user_ip = configurable.get("user_ip", "")
-
-  user_timezone, user_country = _get_geo_from_ip(user_ip)
-
-  try:
-    tz = ZoneInfo(user_timezone)
-  except Exception:
-    tz = ZoneInfo("UTC")
-
-  now = datetime.now(tz=tz)
-
-  if platform.system() == "Windows":
-    time_str = now.strftime("%#I:%M %p %Z on %A, %B %#d, %Y")
-  else:
-    time_str = now.strftime("%-I:%M %p %Z on %A, %B %-d, %Y")
-
-  if user_country:
-    return f"{time_str}, in {user_country}."
-  return f"{time_str}."
+    return "UTC", ""
 
 
-@tool
+def get_user_time_context(user_ip: str = "") -> str:
+    """Regular helper function to inject directly into the system prompt."""
+    user_timezone, user_country = _get_geo_from_ip(user_ip)
+
+    try:
+        tz = ZoneInfo(user_timezone)
+    except Exception:
+        tz = ZoneInfo("UTC")
+
+    now = datetime.now(tz=tz)
+
+    if platform.system() == "Windows":
+        time_str = now.strftime("%#I:%M %p %Z on %A, %B %#d, %Y")
+    else:
+        time_str = now.strftime("%-I:%M %p %Z on %A, %B %-d, %Y")
+
+    if user_country:
+        return f"Current local time for the user: {time_str} ({user_country})."
+    return f"Current local time for the user: {time_str}."
+
+
+@tool(return_direct=True)
 def calculator(expression: str) -> str:
-    """Evaluate a simple arithmetic expression safely.
-
-    Supported operators: +, -, *, /, %, ** and parentheses.
-    """
+    """Evaluate a simple arithmetic expression safely (+, -, *, /, %, **, parentheses)."""
     parsed = ast.parse(expression, mode="eval")
     allowed_nodes = (
         ast.Expression,
@@ -92,26 +78,27 @@ def calculator(expression: str) -> str:
         if not isinstance(node, allowed_nodes):
             raise ValueError("Expression contains unsupported syntax")
 
-    result: Any = eval(compile(parsed, "<calculator>", "eval"), {"__builtins__": {}}, {})
+    result: Any = eval(
+        compile(parsed, "<calculator>", "eval"), {"__builtins__": {}}, {}
+    )
     return str(result)
 
 
 @tool
 def web_search(query: str, max_results: int = 5) -> str:
-    """ALWAYS use this shit before answering anything that may have changed recently:
-    news, prices, versions, sports, laws, who currently holds a role, or any question
-    containing 'latest', 'current', 'today' or 'now' except for time! Do not answer these from memory.
-    Include the year or 'today' in the query. Returns titles, links and snippets.
-    For clock time, date, or timezone questions, use `utc_now` instead.
-    Avoid focussing on single source, use multiple sources instead to verify the information!
+    """Search the web for recent events, news, prices, versions, or current facts.
+
+    Include the current year in the query if time-sensitive.
+    Stop searching once you have enough information to answer the user's
+    question.
     """
     try:
         results = DDGS().text(query, max_results=max_results)
-    except Exception as e:  # rate limits / network
+    except Exception as e:
         return f"Search failed: {e}"
     if not results:
         return "No results found."
     return "\n\n".join(f"{r['title']}\n{r['href']}\n{r['body']}" for r in results)
 
 
-OTHER_TOOLS = [utc_now, calculator, web_search]
+OTHER_TOOLS = [calculator, web_search]

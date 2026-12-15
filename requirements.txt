@@ -7,3 +7,10 @@ fastembed
 google-api-python-client
 google-auth-oauthlib
 python-dotenv
+openpyxl
+python-docx
+python-pptx
+reportlab
+pillow
+matplotlib
+pymupdf

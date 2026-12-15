@@ -36,20 +36,32 @@ def store() -> InMemoryVectorStore:
 _splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=100)
 
 
-def index_emails(query: str = "in:inbox", n: int = 25) -> int:
-    """Fetch emails and upsert their chunks (same id => overwritten, no duplicates)."""
+def index_emails(query: str = "in:inbox", n: int = 10) -> int:
+    """Fetch emails and embed only new ones not already in the store."""
     emails = gmail.list_emails(query, n)
+    vector_store = store()
+    existing_ids = set(vector_store.store.keys())
+
     docs, ids = [], []
+    new_count = 0
     for e in emails:
-        text = f"From: {e['from']}\nSubject: {e['subject']}\nDate: {e['date']}\n\n{e['body']}"
+        if f"{e['id']}:0" in existing_ids:
+            # Already indexed, skip re-embedding!
+            continue
+        new_count += 1
+        text = (
+            f"From: {e['from']}\nSubject: {e['subject']}\nDate:"
+            f" {e['date']}\n\n{e['body']}"
+        )
         for i, chunk in enumerate(_splitter.split_text(text)):
             meta = {k: e[k] for k in ("id", "from", "subject", "date")}
             docs.append(Document(page_content=chunk, metadata=meta))
             ids.append(f"{e['id']}:{i}")
+
     if docs:
-        store().add_documents(docs, ids=ids)
-        store().dump(str(STORE_FILE))
-    return len(emails)
+        vector_store.add_documents(docs, ids=ids)
+        vector_store.dump(str(STORE_FILE))
+    return new_count
 
 
 def search(question: str, k: int = 4) -> list[Document]:

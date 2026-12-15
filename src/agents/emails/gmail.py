@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from google.auth.transport.requests import Request
+
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
@@ -49,9 +50,30 @@ def _extract_text(payload: dict) -> str:
     return ""
 
 
+def _extract_attachments(payload: dict) -> list[str]:
+    """List attachment filenames from metadata without downloading attachment bytes."""
+    files = []
+    for part in payload.get("parts") or []:
+        filename = part.get("filename")
+        if filename:
+            files.append(filename)
+        files.extend(_extract_attachments(part))
+    return files
+
+
 def get_email(msg_id: str) -> dict:
-    msg = _service().users().messages().get(userId="me", id=msg_id, format="full").execute()
+    msg = (
+        _service()
+        .users()
+        .messages()
+        .get(userId="me", id=msg_id, format="full")
+        .execute()
+    )
     h = {x["name"].lower(): x["value"] for x in msg["payload"]["headers"]}
+    attachments = _extract_attachments(msg["payload"])
+    body = _extract_text(msg["payload"]).strip()
+    if attachments:
+        body += f"\n\n[Attachments: {', '.join(attachments)}]"
     return {
         "id": msg["id"],
         "from": h.get("from", ""),
@@ -62,7 +84,7 @@ def get_email(msg_id: str) -> dict:
         "message_id": h.get("message-id", ""),
         "references": h.get("references", ""),
         "thread_id": msg["threadId"],
-        "body": _extract_text(msg["payload"]).strip(),
+        "body": body,
     }
 
 
