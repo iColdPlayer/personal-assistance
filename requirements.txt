@@ -1,0 +1,9 @@
+langchain-core
+langgraph
+langgraph-cli
+langchain-groq
+langchain-text-splitters
+fastembed
+google-api-python-client
+google-auth-oauthlib
+python-dotenv
