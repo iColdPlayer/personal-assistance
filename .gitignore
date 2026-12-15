@@ -1,6 +1,7 @@
 .vs/
 .claude/
 .idea/
+outputs
 #Emacs backup
 *~
 # Byte-compiled / optimized / DLL files
